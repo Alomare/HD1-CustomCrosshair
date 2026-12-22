@@ -41,8 +41,8 @@ New, changed, fixed or removed features, one line each, brief and direct. The se
 
 ## 0.6.0
 
-- New: the crosshair fades out while sprinting in Integrated Third Person 0.6.0 and later.
-- New: First person crosshair option, for the first person camera of Integrated Third Person. Off leaves first person with no crosshair.
+- New: the crosshair fades out while sprinting in Eyes of Liberty 0.6.0 and later.
+- New: First person crosshair option, for the first person camera of Eyes of Liberty. Off leaves first person with no crosshair.
 - New: Laser spin option, on by default. While a laser weapon fires, the crosshair spins up to one turn a second, and winds down over about half a second once firing stops, ending upright.
 - Changed: new default look: a dot between shots, and a longer cross with a wider gap while aiming, both with a soft shadow. The hitmarker is smaller and thicker by default, and the kill mark a little bigger.
 - Fixed: with Aiming gap scales with spread, the gap stayed open after firing until the next shot, instead of closing as the spread recovers.
@@ -51,7 +51,7 @@ New, changed, fixed or removed features, one line each, brief and direct. The se
 
 - New: Idle length and Aiming length set how long each line is, 8 pixels by default. Circles, brackets and the chevron grow with it.
 - Changed: new default look. Idle is a faint white circle 3 pixels thick; aiming is a white cross 3 pixels thick with a thin outline and a soft shadow; hit marks are white and kill marks red, with no outline. Settings already saved stay as they are.
-- Changed: in third person with Integrated Third Person 0.4.2 or later, the aiming crosshair also shows while fire or a throw is held, as in the top-down view.
+- Changed: in third person with Eyes of Liberty 0.4.2 or later, the aiming crosshair also shows while fire or a throw is held, as in the top-down view.
 
 ## 0.4.0
 
@@ -83,4 +83,4 @@ New, changed, fixed or removed features, one line each, brief and direct. The se
 - New: replaces the aim cursor of the game with a crosshair built from shapes, with one look between shots and another while aiming, in missions and on the ship.
 - New: shapes for each look: cross, cross with dot, dot, circle, circle with dot, circle with cross, T, chevron, brackets, the game cursor or none, with scale, gap, thickness, color, opacity, outline and shadow.
 - New: option groups in Obsidian with live previews of the crosshair. The groups and previews need Obsidian 2.0.0.
-- New: with Integrated Third Person, the crosshair goes where shots land.
+- New: with Eyes of Liberty, the crosshair goes where shots land.
