@@ -185,6 +185,24 @@ test("blur_adds_rings_of_fainter_copies_of_the_shadow", function()
 	eq(c[4], shapes.round(0.5 * 2 / 9 * 255), "a share of the shadow opacity")
 end)
 
+test("blur_steps_come_out_as_dark_as_the_copies", function()
+	-- Beside a straight line 3 thick, three copies of each ring at least that far out lie over a pixel.
+	local a, w = 0.2, { 1 / 4, 1 / 6, 1 / 12 }
+	local steps = shapes.blur_steps(3, 1, a, 3)
+	eq(#steps, 4, "three steps and the shadow")
+	local through = 1
+	for i = 1, 3 do
+		eq(steps[i].by, 4 - i, "from the widest")
+		through = through * (1 - steps[i].weight * a)
+		local want = 1
+		for j = 4 - i, 3 do want = want * (1 - w[j] * a) ^ 3 end
+		near(through, want, "as dark " .. (4 - i) .. " out")
+	end
+	eq(steps[4].by, 0) eq(steps[4].weight > 1, true, "the copies darken the line too")
+	eq(#shapes.blur_steps(0, 1, a, 3), 1, "no blur") near(shapes.blur_steps(0, 1, a, 3)[1].weight, 1, "the shadow as it is")
+	eq(#shapes.blur_steps(3, 1, 0, 3), 1, "nothing to see")
+end)
+
 test("blur_rings_follow_the_scale_and_stop_at_three", function()
 	local copies = shapes.blur_copies(3, 2)
 	eq(#copies, 24, "three rings")

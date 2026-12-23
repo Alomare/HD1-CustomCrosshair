@@ -392,7 +392,7 @@ test("the_defaults_draw_the_default_look", function()
 	assert(arm, "right arm")
 	eq(arm.c[4], 242, "0.95 opacity")
 	assert(#rects_at(861) == 4, "outline")
-	eq(#rects_at(860), 4 * (1 + 24), "the shadow and three rings of eight copies")
+	eq(#rects_at(860), 4 * 4, "the shadow and three steps of blur")
 end)
 
 test("the_cursor_flying_back_is_caught_and_drawn_shrinking", function()
@@ -445,17 +445,16 @@ test("drawing_a_frame_makes_no_tables", function()
 	eq(grew < 1, true, "KB allocated over 500 frames: " .. grew)
 end)
 
-test("blur_copies_draw_behind_the_crosshair_on_the_shadow_layer", function()
+test("blur_steps_draw_behind_the_crosshair_on_the_shadow_layer", function()
 	setup({ aim_shape = "cross", aim_outline = false, aim_shadow = true, aim_shadow_offset = 1, aim_shadow_blur = 1 })
 	frame()
-	-- Right arm 8 x 2 from (505, 299); the shadow one pixel down and to the right, copies a pixel round that.
+	-- Right arm 8 x 2 from (505, 299); the shadow one pixel down and to the right, the blur a pixel round that.
 	local shadow = has_rect(860, 506, 298, 8, 2)
 	assert(shadow, "shadow")
-	eq(shadow.c[4], 128, "shadow at half strength")
-	local copy = has_rect(860, 507, 298, 8, 2)
-	assert(copy, "a copy a pixel to the right")
-	eq(copy.c[4], math.floor(0.5 / 6 * 255 + 0.5), "a sixth of the shadow")
-	eq(#rects_at(860), 4 * 9, "the shadow and eight copies of each arm")
+	local blur = has_rect(860, 505, 297, 10, 4)
+	assert(blur, "a pixel larger on every side")
+	eq(blur.c[4] < shadow.c[4], true, "fainter")
+	eq(#rects_at(860), 4 * 2, "the shadow and one step of each arm")
 end)
 
 -- Obsidian API ------------------------------------------------------------------------------------

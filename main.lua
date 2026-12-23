@@ -24,7 +24,7 @@ local shapes = obsidian.module("src/shapes")
 local hitmarker = obsidian.module("src/hitmarker")
 local spin = obsidian.module("src/spin")
 
-local VERSION = "1.1.0"
+local VERSION = "1.1.1"
 local MOD_ID = "alomare.customcrosshair"
 -- Eyes of Liberty: the id it has now, then the ids it had before (Eyes of Liberty from 0.8.0 to 0.9.1,
 -- Integrated Third Person before that).
@@ -93,7 +93,7 @@ end
 -- drawing a frame makes no tables. `centre` is where the centre of the crosshair sits in the aim
 -- pixel, for the hitmarker.
 local function compile(s, factor)
-	local look = shapes.layers(s, factor)
+	local look = shapes.layers(s, factor, true)
 	for _, layer in ipairs(look) do
 		layer.color = shapes.color_of(s, layer.role, layer.weight)
 		layer.z = LAYER + (ROLE_LAYER[layer.role] or 2)

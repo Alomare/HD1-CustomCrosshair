@@ -267,14 +267,60 @@ function M.moved(items, dx, dy)
 	return out
 end
 
+-- The blur as the game draws it: in place of the 24 copies of the shadow (600 polygons for a circle), the
+-- shadow grown by each ring's distance, one inside the other, each as opaque as the copies come out there on
+-- average. Answers { { by, weight }, ... } from the widest to the shadow itself (by = 0): how far out in
+-- pixels, and the share of the shadow opacity `a`. t: the thickness of the shadow's lines in pixels.
+function M.blur_steps(blur, k, a, t)
+	local n = math.max(0, math.min(M.MAX_BLUR, math.floor(blur or 0)))
+	t = math.max(1, round(t))
+	if a <= 0 then return { { by = 0, weight = 1 } } end
+	local rings = {}
+	for j = 1, n do rings[j] = { r = round(j * k), w = (n + 1 - j) / (3 * (n + 1)) } end
+	-- What shows through the copies beside a straight line, `m` pixels out from it: three copies of each ring
+	-- at least that far out lie over it.
+	local function outside(m)
+		local through = 1
+		for _, ring in ipairs(rings) do
+			if ring.r >= m and ring.r <= t + m - 1 then through = through * (1 - ring.w * a) ^ 3 end
+		end
+		return through
+	end
+	-- And across the line itself, with the shadow: two copies of a ring lie along it, three move each way.
+	local function inside()
+		local sum = 0
+		for i = 1, t do
+			local through = 1 - a
+			for _, ring in ipairs(rings) do
+				local copies = 2 + (i - ring.r >= 1 and 3 or 0) + (i + ring.r <= t and 3 or 0)
+				through = through * (1 - ring.w * a) ^ copies
+			end
+			sum = sum + through
+		end
+		return sum / t
+	end
+	local out, over, last = {}, 1, 0
+	for j = n, 1, -1 do
+		local r = rings[j].r
+		if r > 0 and r ~= last then
+			local through = math.min(over, outside(r))
+			out[#out + 1] = { by = r, weight = (1 - through / over) / a }
+			over, last = through, r
+		end
+	end
+	out[#out + 1] = { by = 0, weight = (1 - math.min(over, inside()) / over) / a }
+	return out
+end
+
 -- Everything one state draws, back to front:
 --   { { role = "blur" | "shadow" | "outline" | "fill", items }, ... }
 -- `s` holds the settings of the state without the prefix. `factor` scales the whole crosshair once
 -- more (the cursor flying back to the Helldiver shrinks); 1 when left out. Empty for "game" and "none".
 -- The shadow is the crosshair at shadow_size times the size, around the same centre, grown by the
 -- outline and the spread and moved by the offset. Each blur layer is that shadow moved by dx, dy and
--- drawn at `weight` of the shadow opacity.
-function M.layers(s, factor)
+-- drawn at `weight` of the shadow opacity. steps: the blur as blur_steps has it, which main.lua draws; the
+-- preview pictures draw the copies.
+function M.layers(s, factor, steps)
 	if not M.drawn(s.shape) then return {} end
 	local k = (s.scale or 1) * (factor or 1)
 	local thickness, gap, length = s.thickness or 1, s.gap or 0, s.length or M.ARM
@@ -290,11 +336,19 @@ function M.layers(s, factor)
 	end
 	local out = {}
 	if s.shadow then
-		local shadow = items(edge, offset, s.shadow_size or 1, s.shadow_spread or 0)
-		for _, copy in ipairs(M.blur_copies(s.shadow_blur, k)) do
-			out[#out + 1] = { role = "blur", dx = copy.dx, dy = copy.dy, weight = copy.weight, items = M.moved(shadow, copy.dx, copy.dy) }
+		local size, spread = s.shadow_size or 1, s.shadow_spread or 0
+		if steps then
+			local a = math.max(0, math.min(1, (s.shadow_opacity or 0) * (s.opacity or 1)))
+			for _, step in ipairs(M.blur_steps(s.shadow_blur, k, a, (thickness * size + 2 * (edge + spread)) * k)) do
+				out[#out + 1] = { role = step.by > 0 and "blur" or "shadow", weight = step.weight, items = items(edge, offset, size, spread + step.by / k) }
+			end
+		else
+			local shadow = items(edge, offset, size, spread)
+			for _, copy in ipairs(M.blur_copies(s.shadow_blur, k)) do
+				out[#out + 1] = { role = "blur", dx = copy.dx, dy = copy.dy, weight = copy.weight, items = M.moved(shadow, copy.dx, copy.dy) }
+			end
+			out[#out + 1] = { role = "shadow", items = shadow }
 		end
-		out[#out + 1] = { role = "shadow", items = shadow }
 	end
 	if s.outline and edge > 0 then out[#out + 1] = { role = "outline", items = items(edge, 0, 1) } end
 	out[#out + 1] = { role = "fill", items = items(0, 0, 1) }
@@ -315,7 +369,7 @@ end
 -- The color of a layer of a state. weight: the share of the shadow opacity a blur layer takes.
 function M.color_of(s, role, weight)
 	local opacity = s.opacity or 1
-	if role == "shadow" then return M.rgba(s.shadow_color, (s.shadow_opacity or 0) * opacity) end
+	if role == "shadow" then return M.rgba(s.shadow_color, (s.shadow_opacity or 0) * opacity * (weight or 1)) end
 	if role == "blur" then return M.rgba(s.shadow_color, (s.shadow_opacity or 0) * opacity * (weight or 0)) end
 	if role == "outline" then return M.rgba(s.outline_color, opacity) end
 	return M.rgba(s.color, opacity)
