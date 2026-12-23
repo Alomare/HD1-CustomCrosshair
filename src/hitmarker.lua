@@ -46,6 +46,12 @@ function M.settings(get)
 	return s
 end
 
+-- The settings with the lines `factor` times the size (nil or 1: as they are).
+function M.sized(s, factor)
+	if not factor or factor == 1 then return s end
+	return setmetatable({ size = s.size * factor, gap = s.gap * factor, thickness = s.thickness * factor }, { __index = s })
+end
+
 -- Whether anything shows: the hitmarker on, with hits or kills or both.
 function M.shown(s)
 	return s.on == true and (s.hits == true or s.kills == true)

@@ -296,6 +296,18 @@ test("split_screen_draws_a_crosshair_in_every_view", function()
 	near(has_rect(862, 1405, 499, 8, 2).alpha, 0.75, "the second view fades")
 end)
 
+test("a_view_with_smaller_marks_gets_a_smaller_crosshair", function()
+	local a = { view = 1, unit = "one", x = 400, y = 500, aiming = true, armed = true, scale = 0.8 }
+	IMPORTS[ITP] = { claim_crosshair = function() return true end, crosshair = function() return a end, crosshairs = function() return { a } end }
+	setup()
+	startup()
+	frame()
+	eq(has_rect(862, 405, 499, 8, 2), nil, "not the full size")
+	local arm = false
+	for _, c in ipairs(rects_at(862)) do if c[4] == 6 and c[5] == 2 then arm = true end end
+	assert(arm, "an arm of 8 pixels is 6 long")
+end)
+
 test("third_person_fades_the_crosshair_while_sprinting", function()
 	local spot = { x = 960.7, y = 540.2, aiming = true, fade = 0.5 }
 	IMPORTS[ITP] = { claim_crosshair = function() return true end, crosshair = function() return spot end }

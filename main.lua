@@ -102,18 +102,34 @@ local function compile(s, factor)
 		end
 	end
 	-- As shapes.layers works it out.
+	look.factor = factor or 1
 	look.centre = shapes.centre((s.thickness or 1) * ((s.scale or 1) * (factor or 1)))
 	return look
 end
 
 -- A state left on "game" compiles to an empty look: the game draws that cursor.
 local looks = { idle = compile(settings.idle), aim = compile(settings.aim) }
+looks.aim.spreads = true
 
 -- In third person the game shows no cursor, so a state left on "game" takes the default look there.
 local third_looks = {
 	idle = hide.idle and looks.idle or compile(shapes.DEFAULTS.idle),
 	aim = hide.aim and looks.aim or compile(shapes.DEFAULTS.aim),
 }
+
+-- The same at the size of a view of split screen (Eyes of Liberty draws the marks smaller there).
+local third_sizes = { [1] = third_looks }
+local function third_at(factor)
+	factor = type(factor) == "number" and factor > 0 and factor or 1
+	local pick = third_sizes[factor]
+	if not pick then
+		pick = { idle = compile(hide.idle and settings.idle or shapes.DEFAULTS.idle, factor),
+			aim = compile(hide.aim and settings.aim or shapes.DEFAULTS.aim, factor) }
+		pick.aim.spreads = hide.aim and true or nil
+		third_sizes[factor] = pick
+	end
+	return pick
+end
 
 -- The aiming look at a tenth of the size at a time, for the cursor flying back.
 local flying = {}
@@ -227,14 +243,19 @@ end
 
 -- The aiming look for the spread now: the plain one at none.
 local function spread_look(base, unit)
-	if not spread_on or base ~= looks.aim then return base end
-	local s = settings.aim
-	local extra = shapes.spread_extra(spread_now(unit), per_tan, s.gap or 0, s.scale or 1)
+	if not spread_on or not base.spreads then return base end
+	local s, factor = settings.aim, base.factor
+	local extra = shapes.spread_extra(spread_now(unit), per_tan, s.gap or 0, (s.scale or 1) * factor)
 	if extra <= 0 then return base end
-	local look = spread_looks[extra]
+	local sized = spread_looks[factor]
+	if not sized then
+		sized = {}
+		spread_looks[factor] = sized
+	end
+	local look = sized[extra]
 	if not look then
-		look = compile(shapes.with_gap(settings.aim, extra))
-		spread_looks[extra] = look
+		look = compile(shapes.with_gap(settings.aim, extra), factor)
+		sized[extra] = look
 	end
 	return look
 end
@@ -487,10 +508,9 @@ end
 -- The hitmarker: a look for each kind of mark and each place the centre can sit in the aim pixel, and
 -- the clock (seconds), which moves only while the hitmarker is on.
 local clock = 0
-local marks = nil
 
-local function compile_mark(kind, c)
-	local look = hitmarker.layers(marker, kind, c)
+local function compile_mark(kind, c, factor)
+	local look = hitmarker.layers(hitmarker.sized(marker, factor), kind, c)
 	for _, layer in ipairs(look) do
 		layer.color = shapes.rgba(layer.hex, 1)
 		layer.z = LAYER + MARK_LAYER[layer.role]
@@ -499,10 +519,26 @@ local function compile_mark(kind, c)
 	return look
 end
 
+-- The looks of the marks at a size (1 for the options' own).
+local mark_sizes = {}
+local function marks_at(factor)
+	factor = type(factor) == "number" and factor > 0 and factor or 1
+	local made = mark_sizes[factor]
+	if not made then
+		made = {}
+		for _, kind in ipairs({ "hit", "kill" }) do
+			made[kind] = { [0] = compile_mark(kind, 0, factor), [0.5] = compile_mark(kind, 0.5, factor) }
+		end
+		mark_sizes[factor] = made
+	end
+	return made
+end
+
 -- The mark showing now around the aim point (x, y), with the centre at c in the aim pixel. A kill
 -- shows over a hit.
-local function draw_marker(v, x, y, c)
+local function draw_marker(v, x, y, c, factor)
 	local look, age, kind
+	local marks = marks_at(factor)
 	local hit_at, kill_at = v.hit_at, v.kill_at
 	if kill_at and clock - kill_at < marker.time then
 		look, age, kind = marks.kill, clock - kill_at, "kill"
@@ -556,10 +592,7 @@ local function ping()
 end
 
 if marker then
-	marks = {}
-	for _, kind in ipairs({ "hit", "kill" }) do
-		marks[kind] = { [0] = compile_mark(kind, 0), [0.5] = compile_mark(kind, 0.5) }
-	end
+	marks_at(1)
 	local weapons_only = marker.from ~= "all"
 	if marker.hits then
 		api.combat.on_hit(function(victim, hit)
@@ -608,10 +641,10 @@ local function draw_spot(v, spot, split, dt)
 	local centre = 0.5
 	if claimed then
 		measure(spot)
-		centre = draw_state(v, third_looks, spot.aiming or spot.firing, spot.x, spot.y, fade, spot.unit)
+		centre = draw_state(v, third_at(spot.scale), spot.aiming or spot.firing, spot.x, spot.y, fade, spot.unit)
 	end
 	-- In split screen a menu covers the view of one player only, and the marks there hide with it.
-	if marker and not (split and spot.armed == false) then draw_marker(v, spot.x, spot.y, centre) end
+	if marker and not (split and spot.armed == false) then draw_marker(v, spot.x, spot.y, centre, spot.scale) end
 end
 
 local function frame()

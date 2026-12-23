@@ -5,6 +5,7 @@ New, changed, fixed or removed features, one line each, brief and direct. The se
 ## 1.1.0
 
 - New: In the split screen of Eyes of Liberty, every player gets the crosshair in their view, with the fade, the spread gap, the laser spin and the hitmarker following that player. Before, only the first view had it. Needs Eyes of Liberty 1.3.0 or later.
+- New: In split screen, the crosshair and the hitmarker get smaller as views are added, with the rest of the HUD.
 
 ## 1.0.1
 
