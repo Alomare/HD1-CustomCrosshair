@@ -24,7 +24,7 @@ local shapes = obsidian.module("src/shapes")
 local hitmarker = obsidian.module("src/hitmarker")
 local spin = obsidian.module("src/spin")
 
-local VERSION = "1.0.1"
+local VERSION = "1.1.0"
 local MOD_ID = "alomare.customcrosshair"
 -- Eyes of Liberty: the id it has now, then the ids it had before (Eyes of Liberty from 0.8.0 to 0.9.1,
 -- Integrated Third Person before that).
@@ -141,10 +141,17 @@ if spread_on or spin_on then
 end
 local spread_looks = {}
 
-local function spread_now()
-	if not game_api then return 0 end
+-- The Helldiver whose crosshair is drawn: the one of a view of split screen, or this player's.
+local function shooter(unit)
+	if unit ~= nil then return unit end
 	local ok, player = pcall(game_api.game.my_unit)
-	if not ok or player == nil then return 0 end
+	return ok and player or nil
+end
+
+local function spread_now(unit)
+	if not game_api then return 0 end
+	local player = shooter(unit)
+	if player == nil then return 0 end
 	local ok_i, inventory = pcall(game_api.game.master, player, "inventory")
 	local weapon = ok_i and type(inventory) == "table" and inventory.current_weapon or nil
 	if weapon == nil then return 0 end
@@ -160,7 +167,12 @@ end
 -- it is the pixels from the Helldiver to the cursor.
 local per_tan = nil
 
-local function third_per_tan()
+local function third_per_tan(spot)
+	if spot.camera and type(spot.height) == "number" then
+		local angle = rawget(_G, "Camera").vertical_fov(spot.camera)
+		if type(angle) ~= "number" or angle <= 0 then return nil end
+		return (spot.height / 2) / math.tan(angle / 2)
+	end
 	local cm, C = rawget(_G, "CameraManager"), rawget(_G, "Camera")
 	if type(cm) ~= "table" or not cm.viewport or type(C) ~= "table" then return nil end
 	local fov = C.vertical_fov(cm.viewport:get_camera())
@@ -180,32 +192,44 @@ local function top_per_tan(x, y)
 	return math.sqrt(dx * dx + dy * dy)
 end
 
-local function measure(third, x, y)
+local function measure(spot, x, y)
 	if not spread_on then return end
 	local ok, value
-	if third then ok, value = pcall(third_per_tan) else ok, value = pcall(top_per_tan, x, y) end
+	if spot then ok, value = pcall(third_per_tan, spot) else ok, value = pcall(top_per_tan, x, y) end
 	per_tan = ok and value or nil
 end
 
 -- Whether this player's weapon in hand is a laser (a beam weapon) and fires now: firing_auto while the
 -- trigger is held, firing_single for a single shot (beamweapon_component.lua command_master).
-local function laser_firing()
+local function laser_firing(unit)
 	if not game_api then return false end
-	local ok, player = pcall(game_api.game.my_unit)
-	if not ok or player == nil then return false end
+	local player = shooter(unit)
+	if player == nil then return false end
 	local ok_i, inventory = pcall(game_api.game.master, player, "inventory")
 	local weapon = ok_i and type(inventory) == "table" and inventory.current_weapon or nil
 	if weapon == nil then return false end
 	local ok_b, beam = pcall(game_api.game.master, weapon, "beamweapon")
 	return ok_b and type(beam) == "table" and (beam.firing_auto == true or beam.firing_single == true)
 end
-local spinning = spin.new(spin.square_for(settings.idle.shape, settings.aim.shape))
+
+-- What each view keeps between frames: view 1 is the whole screen, or the first view of split screen.
+-- blend runs from 0 (idle) to 1 (aiming) while a crosshair is up, and is nil while none is. spin is the
+-- laser spin. hit_at and kill_at are the clock at the last hit and the last kill.
+local views = {}
+local function view_at(k)
+	local v = views[k]
+	if not v then
+		v = { spin = spin.new(spin.square_for(settings.idle.shape, settings.aim.shape)) }
+		views[k] = v
+	end
+	return v
+end
 
 -- The aiming look for the spread now: the plain one at none.
-local function spread_look(base)
+local function spread_look(base, unit)
 	if not spread_on or base ~= looks.aim then return base end
 	local s = settings.aim
-	local extra = shapes.spread_extra(spread_now(), per_tan, s.gap or 0, s.scale or 1)
+	local extra = shapes.spread_extra(spread_now(unit), per_tan, s.gap or 0, s.scale or 1)
 	if extra <= 0 then return base end
 	local look = spread_looks[extra]
 	if not look then
@@ -375,10 +399,20 @@ end
 -- crosshair there; with both states on "game" Eyes of Liberty keeps the built-in crosshair, and
 -- the hitmarker goes around that one.
 local itp, claimed = nil, false
+-- The crosshairs to draw: one for each view of split screen (Eyes of Liberty 1.3.0 and later), or the one
+-- of this player. nil in the top-down view.
+local one_spot = {}
 local function third_person()
 	if not itp then return nil end
+	if type(itp.crosshairs) == "function" then
+		local ok, spots = pcall(itp.crosshairs)
+		return ok and type(spots) == "table" and spots or nil
+	end
 	local ok, spot = pcall(itp.crosshair)
-	if ok and type(spot) == "table" and type(spot.x) == "number" and type(spot.y) == "number" then return spot end
+	if ok and type(spot) == "table" and type(spot.x) == "number" and type(spot.y) == "number" then
+		one_spot[1] = spot
+		return one_spot
+	end
 	return nil
 end
 
@@ -396,7 +430,7 @@ local function join_itp()
 		return
 	end
 	if type(mod.claim_crosshair) == "function" then
-		local done, err = pcall(mod.claim_crosshair, MOD_ID)
+		local done, err = pcall(mod.claim_crosshair, MOD_ID, true)
 		if not done then obsidian.log("custom crosshair: Eyes of Liberty refused the crosshair: " .. tostring(err)) end
 	end
 	claimed = true
@@ -409,10 +443,8 @@ else
 	join_itp()
 end
 
--- The idle and aiming looks fade into each other over FADE seconds instead of snapping. blend runs from
--- 0 (idle) to 1 (aiming) while a crosshair is up, and is nil while none is.
+-- The idle and aiming looks fade into each other over FADE seconds instead of snapping.
 local FADE = 0.08
-local blend = nil
 -- The top-down looks: a state left on "game" has an empty one, as the game draws that cursor.
 local top_looks = looks
 
@@ -422,23 +454,25 @@ local function frame_time()
 	return math.min(dt, 0.1)
 end
 
--- Moves the blend toward the state shown now, then draws one look, or both while they cross. Answers
+-- Moves the blend of view v toward the state shown now, then draws one look, or both while they cross. Answers
 -- where the centre sits in the aim pixel, from the look that shows the most. opacity (0 to 1, 1 when
 -- left out) fades the whole crosshair: Eyes of Liberty fades it while sprinting.
-local function draw_state(pick, aiming, x, y, opacity)
+local function draw_state(v, pick, aiming, x, y, opacity, unit)
 	local o = type(opacity) == "number" and math.max(0, math.min(1, opacity)) or 1
 	local target = aiming and 1 or 0
+	local blend = v.blend
 	if blend == nil then
 		blend = target
 	elseif blend ~= target then
 		local step = frame_time() / FADE
 		blend = target > blend and math.min(target, blend + step) or math.max(target, blend - step)
 	end
-	local aim = blend > 0 and spread_look(pick.aim) or pick.aim
+	v.blend = blend
+	local aim = blend > 0 and spread_look(pick.aim, unit) or pick.aim
 	local centre = (blend >= 0.5 and pick.aim or pick.idle).centre
 	if o <= 0.01 then return centre end
 	local full = o < 1 and o or nil
-	local turn = spinning.angle ~= 0 and spinning.angle or nil
+	local turn = v.spin.angle ~= 0 and v.spin.angle or nil
 	if blend >= 1 then
 		draw(aim, x, y, full, turn)
 	elseif blend <= 0 then
@@ -451,8 +485,8 @@ local function draw_state(pick, aiming, x, y, opacity)
 end
 
 -- The hitmarker: a look for each kind of mark and each place the centre can sit in the aim pixel, and
--- the clock (seconds) at the last hit and the last kill. The clock moves only while the hitmarker is on.
-local clock, hit_at, kill_at = 0, nil, nil
+-- the clock (seconds), which moves only while the hitmarker is on.
+local clock = 0
 local marks = nil
 
 local function compile_mark(kind, c)
@@ -467,8 +501,9 @@ end
 
 -- The mark showing now around the aim point (x, y), with the centre at c in the aim pixel. A kill
 -- shows over a hit.
-local function draw_marker(x, y, c)
+local function draw_marker(v, x, y, c)
 	local look, age, kind
+	local hit_at, kill_at = v.hit_at, v.kill_at
 	if kill_at and clock - kill_at < marker.time then
 		look, age, kind = marks.kill, clock - kill_at, "kill"
 	elseif hit_at and clock - hit_at < marker.time then
@@ -479,11 +514,16 @@ local function draw_marker(x, y, c)
 	draw(look[c] or look[0.5], x, y, hitmarker.fade(age, marker.time) * hitmarker.opacity(marker, kind))
 end
 
--- Whether `owner` is the unit of the main player of this machine.
+-- The view of the player `owner` is the unit of: a view of split screen, or the first for the main player
+-- of this machine. nil for anybody else.
+local shown = nil
 local function mine(owner)
-	if owner == nil then return false end
+	if owner == nil then return nil end
+	for i = 1, shown and #shown or 0 do
+		if shown[i].unit == owner then return view_at(shown[i].view or i) end
+	end
 	local ok, player = pcall(api.game.my_unit)
-	return ok and player ~= nil and owner == player
+	return ok and player ~= nil and owner == player and view_at(1) or nil
 end
 
 local function enemy(unit)
@@ -523,19 +563,21 @@ if marker then
 	local weapons_only = marker.from ~= "all"
 	if marker.hits then
 		api.combat.on_hit(function(victim, hit)
-			if type(hit) ~= "table" or not mine(hit.owner_unit) then return end
+			local v = type(hit) == "table" and mine(hit.owner_unit)
+			if not v then return end
 			if weapons_only and hit.slot == nil then return end
 			if enemy(victim) then
-				hit_at = clock
+				v.hit_at = clock
 				ping()
 			end
 		end)
 	end
 	if marker.kills then
 		local ok, why = api.events.on("on_enemy_killed", function(unit, attacker, owner)
-			if not mine(owner) then return end
+			local v = mine(owner)
+			if not v then return end
 			if weapons_only and not held(owner, attacker) then return end
-			kill_at = clock
+			v.kill_at = clock
 			ping()
 		end)
 		if ok == false then obsidian.log("custom crosshair: Obsidian API refused the kill event (" .. tostring(why) .. "), so kills show no mark") end
@@ -551,52 +593,60 @@ local function first_person()
 	return ok and mode == "first"
 end
 
+-- One crosshair in third person, with the hitmarker around it. split: one of several views.
+local function draw_spot(v, spot, split, dt)
+	if spin_on then spin.step(v.spin, laser_firing(spot.unit), dt) end
+	-- Aiming while the aim button, fire or a throw is held, as the game picks the cursor in the
+	-- top-down view. Eyes of Liberty before 0.4.2 reports no firing.
+	-- Eyes of Liberty 0.6.0 and later fade the crosshair while sprinting.
+	-- First person with First person crosshair off: no crosshair at all.
+	local fade = spot.fade
+	if not first_person_on and first_person() then fade = 0 end
+	-- Eyes of Liberty 0.14.0 and later: no crosshair while the Helldiver can't shoot (dead, in the
+	-- Hellpod, putting in a stratagem, on the map). Down and carrying still shoot.
+	if spot.armed == false then fade = 0 end
+	local centre = 0.5
+	if claimed then
+		measure(spot)
+		centre = draw_state(v, third_looks, spot.aiming or spot.firing, spot.x, spot.y, fade, spot.unit)
+	end
+	-- In split screen a menu covers the view of one player only, and the marks there hide with it.
+	if marker and not (split and spot.armed == false) then draw_marker(v, spot.x, spot.y, centre) end
+end
+
 local function frame()
 	local cm = rawget(_G, "CursorManager")
 	if crosshair and type(cm) == "table" then patch_cursor_manager(cm) end
-	if spin_on then spin.step(spinning, laser_firing(), frame_time()) end
-	local spot = third_person()
-	-- Where the hitmarker goes: the aim point of the crosshair, while one is up.
-	local mx, my, mc = nil, nil, 0.5
-	if spot then
-		if menu_up(cm) then
-			blend = nil
+	local dt = frame_time()
+	local spots = third_person()
+	shown = spots
+	if spots then
+		-- One player with a menu open sees no crosshair; in split screen the others still do.
+		local split = spots[1] and spots[1].view ~= nil
+		if menu_up(cm) and not split then
+			view_at(1).blend = nil
 		else
-			-- Aiming while the aim button, fire or a throw is held, as the game picks the cursor in the
-			-- top-down view. Eyes of Liberty before 0.4.2 reports no firing.
-			-- Eyes of Liberty 0.6.0 and later fade the crosshair while sprinting.
-			-- First person with First person crosshair off: no crosshair at all.
-			local fade = spot.fade
-			if not first_person_on and first_person() then fade = 0 end
-			-- Eyes of Liberty 0.14.0 and later: no crosshair while the Helldiver can't shoot (dead, in the
-			-- Hellpod, putting in a stratagem, on the map). Down and carrying still shoot.
-			if spot.armed == false then fade = 0 end
-			if claimed then
-				measure(true)
-				mc = draw_state(third_looks, spot.aiming or spot.firing, spot.x, spot.y, fade)
-			end
-			mx, my = spot.x, spot.y
+			for i = 1, #spots do draw_spot(view_at(spots[i].view or i), spots[i], split, dt) end
 		end
 	else
+		local v = view_at(1)
+		if spin_on then spin.step(v.spin, laser_firing(), dt) end
 		local state = cursor_state(cm)
 		local x, y = nil, nil
 		if state then x, y = mouse() end
 		if x then
-			measure(false, x, y)
-			mc = draw_state(top_looks, state == "aim", x, y)
-			mx, my = x, y
+			measure(nil, x, y)
+			local centre = draw_state(v, top_looks, state == "aim", x, y)
+			if marker then draw_marker(v, x, y, centre) end
 		else
-			blend = nil
+			v.blend = nil
 		end
 	end
 	if flight.on then
 		flight.on = false
-		if not spot then draw(flying_look(flight.f), flight.x, flight.y, flight.f * flight.f) end
+		if not spots then draw(flying_look(flight.f), flight.x, flight.y, flight.f * flight.f) end
 	end
-	if marker then
-		if mx then draw_marker(mx, my, mc) end
-		clock = clock + frame_time()
-	end
+	if marker then clock = clock + dt end
 end
 
 local failed = false

@@ -2,6 +2,10 @@
 
 New, changed, fixed or removed features, one line each, brief and direct. The section for a release becomes the release notes.
 
+## 1.1.0
+
+- New: In the split screen of Eyes of Liberty, every player gets the crosshair in their view, with the fade, the spread gap, the laser spin and the hitmarker following that player. Before, only the first view had it. Needs Eyes of Liberty 1.3.0 or later.
+
 ## 1.0.1
 
 - Fixed: In third person with Eyes of Liberty, the crosshair shows while the Helldiver is down or carries something, as both still allow shooting.

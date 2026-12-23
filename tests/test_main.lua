@@ -273,6 +273,29 @@ test("third_person_claims_the_crosshair_and_draws_at_the_aim_point", function()
 	eq(#kit().calls, 0, "hidden while the menu cursor shows")
 end)
 
+test("split_screen_draws_a_crosshair_in_every_view", function()
+	local all
+	local a = { view = 1, unit = "one", x = 400, y = 500, aiming = true, armed = true }
+	local b = { view = 2, unit = "two", x = 1400, y = 500, aiming = true, armed = true }
+	IMPORTS[ITP] = { claim_crosshair = function(_, every) all = every return true end, crosshair = function() return a end,
+		crosshairs = function() return { a, b } end }
+	setup()
+	startup()
+	eq(all, true, "claims every view")
+	CursorManager.current_cursor = "hud/cursors/menu"
+	frame()
+	assert(has_rect(862, 405, 499, 8, 2), "first view, with the menu cursor of the other player up")
+	assert(has_rect(862, 1405, 499, 8, 2), "second view")
+	-- A menu over the first view: only that crosshair goes. The other goes idle and fades alone.
+	a.armed = false
+	kit().calls = {}
+	rawset(_G, "ENGINE_DT", 0.02)
+	b.aiming = false
+	frame()
+	eq(has_rect(862, 405, 499, 8, 2), nil, "hidden in the first view")
+	near(has_rect(862, 1405, 499, 8, 2).alpha, 0.75, "the second view fades")
+end)
+
 test("third_person_fades_the_crosshair_while_sprinting", function()
 	local spot = { x = 960.7, y = 540.2, aiming = true, fade = 0.5 }
 	IMPORTS[ITP] = { claim_crosshair = function() return true end, crosshair = function() return spot end }
@@ -532,6 +555,23 @@ test("hits_by_others_on_players_or_off_target_show_nothing", function()
 	api.hit(BUG, { damage = 10, owner_unit = ME, attacker_unit = GRENADE })
 	frame()
 	eq(#polys_at(864), 0, "no mark: a teammate, a teammate hit, not an enemy, a grenade with weapons in hand only")
+end)
+
+test("split_screen_marks_the_hits_of_a_player_in_that_view", function()
+	local a = { view = 1, unit = ME, x = 400, y = 500, armed = true }
+	local b = { view = 2, unit = MATE, x = 1400, y = 500, armed = true }
+	IMPORTS[ITP] = { claim_crosshair = function() return true end, crosshair = function() return a end, crosshairs = function() return { a, b } end }
+	local api = with_api()
+	startup()
+	frame()
+	api.hit(BUG, { damage = 10, owner_unit = MATE, attacker_unit = RIFLE, slot = "primary_weapon" })
+	kit().calls = {}
+	frame()
+	local lines = polys_at(864)
+	eq(#lines, 4, "one mark")
+	local x = 0
+	for _, l in ipairs(lines) do x = x + centre_of(l[2]) / 4 end
+	near(x, 1400.5, "round the crosshair of the second view", 1)
 end)
 
 test("everything_counts_grenades_and_sentries_too", function()
